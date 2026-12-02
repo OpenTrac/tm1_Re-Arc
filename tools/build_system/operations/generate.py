@@ -13,6 +13,7 @@ import splat.segtypes.common as splat_segtypes
 from splat.segtypes.linker_entry import LinkerEntry
 
 from build_system import ninja_syntax
+from build_system.aspsx import get_aspsx
 from build_system.env import Environment
 from .clean import clean
 from .split import split
@@ -30,6 +31,11 @@ def add_subparser(subparsers):
         help="Generates the Ninja build script for the project.",
         description="Generates the Ninja build script for the project.",
     )
+    parser.add_argument(
+        "--aspsx",
+        help="Assemble C code with `aspsx` instead of `maspsx`.",
+        action="store_true",
+    )
     parser.set_defaults(func=_generate_cli)
 
 
@@ -37,14 +43,15 @@ def _generate_cli(env: Environment, args):
     """
     Handle the "generate" command of the CLI.
     """
-    generate(env)
+    generate(env, use_aspsx=args.aspsx)
     LOG.info("Done generating build script.")
     LOG.info("")
     LOG.info("Use `ninja` at the root of the repository to build the project.")
 
 
 def _generate_ninja_script(
-    env: Environment, split_config: dict, linker_entries: list[LinkerEntry]
+    env: Environment, split_config: dict, linker_entries: list[LinkerEntry],
+    aspsx: Path | None
 ):
     """
     Generate the Ninja build script.
@@ -86,6 +93,12 @@ def _generate_ninja_script(
             description="MASPSX    $in",
             command=f"{env.generate_maspsx_cmd("$in", "$out")}",
         )
+        if aspsx is not None:
+            ninja.rule(
+                name="aspsx",
+                description="ASPSX       $in",
+                command=env.generate_aspsx_cmd(aspsx, "$in", "$out"),
+            )
         ninja.rule(
             name="as",
             description="ASSEMBLE    $in",
@@ -172,7 +185,12 @@ def _generate_ninja_script(
                     )
                 else:
                     raise AssertionError(f"Unknown segment type {type(segment)}!")
-                _add_build_rule(ninja, entry.object_path, "maspsx", [cc1_out], [g_flag])
+                if aspsx is not None:
+                    aspsx_out = root_obj_dir / root_name.with_suffix('.s')
+                    _add_build_rule(ninja, aspsx_out, "aspsx", [cc1_out], [g_flag])
+                    _add_build_rule(ninja, entry.object_path, "as", [aspsx_out])
+                else:
+                    _add_build_rule(ninja, entry.object_path, "maspsx", [cc1_out], [g_flag])
 
                 # We also want to build the original (now-unused) assembly file
                 # so we can compare our decompiled result using `objdiff`.
@@ -238,10 +256,12 @@ def _generate_ninja_script(
         json.dump(objdiff_config, f, indent=2)
 
 
-def generate(env: Environment, clean_first: bool = True):
+def generate(env: Environment, clean_first: bool = True, use_aspsx: bool = False):
     """
     Generate the Ninja build script for the project.
     """
+    aspsx = get_aspsx(env) if use_aspsx else None
+
     if clean_first:
         LOG.info("Cleaning build artifacts.")
         clean(env)
@@ -257,7 +277,7 @@ def generate(env: Environment, clean_first: bool = True):
         if entry.segment.type[0] != "." and entry.object_path is not None
     ]
 
-    _generate_ninja_script(env, splat_split.config, linker_entries)
+    _generate_ninja_script(env, splat_split.config, linker_entries, aspsx)
 
     # While we're at it, just generate the `compile_commands.json` too so
     # IDEs can see our environment properly.
