@@ -120,6 +120,7 @@ class EnvironmentFiles:
     final_rom: Path
     # Path to `objdiff` CLI binary.
     objdiff_cli: Path
+    aspsx: Path
 
     # Path to the `permuter_config.toml` created by the build.
     permuter_config: Path
@@ -151,6 +152,7 @@ class EnvironmentFiles:
             final_elf=directories.build / f"{basename}.elf",
             final_rom=directories.build / f"{basename}.rom",
             objdiff_cli=directories.tools / "objdiff/objdiff-cli-linux-x86_64",
+            aspsx=directories.tools / "aspsx/aspsx",
             permuter_config=directories.root / "permuter_settings.toml",
             objdiff_config=directories.root / "objdiff.json",
             progress_report=directories.config / "report.json",
@@ -187,6 +189,7 @@ class EnvironmentToolchain:
     c_flags: list[str]
     # Base flags for the `maspsx` preprocessor.
     maspsx_flags: list[str]
+    aspsx_flags: list[str]
     # Base flags for assembler invocation, ignoring includes.
     as_flags: list[str]
     # Base flags for linker invocation.
@@ -263,6 +266,11 @@ class EnvironmentToolchain:
                 "--aspsx-version=2.34",
                 "--expand-div",
                 "--use-comm-section"
+            ],
+            aspsx_flags=[
+                "--as=2.34",
+                "--gas",
+                "-q",
             ],
             as_flags=[
                 "-EL",
@@ -396,6 +404,9 @@ class Environment:
             f"{' '.join(self.toolchain.maspsx_flags)} "
             f"--force-stdin {' '.join(flags)} $extra_flags -o {output} < {input}"
         )
+
+    def generate_aspsx_cmd(self, aspsx: Path, input: str, output: str) -> str:
+        return f"{aspsx} {' '.join(self.toolchain.aspsx_flags)} $extra_flags {input} -o{output}"
 
     def generate_assembler_cmd(self) -> str:
         """
